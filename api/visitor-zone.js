@@ -1,5 +1,5 @@
 import {formOrigins} from '../server/form-security.mjs';
-import {nearbyPlaces, searchPlaces, placeById} from '../server/geography.mjs';
+import {nearbyPlaces, searchPlaces, placeById, estimatedPlace} from '../server/geography.mjs';
 import {issueZoneToken,verifyZoneToken,ZONE_CONSENT_VERSION} from '../server/zone-consent.mjs';
 
 export function createZoneHandler({env=process.env,send=fetch}={}) {
@@ -26,6 +26,12 @@ export function createZoneHandler({env=process.env,send=fetch}={}) {
   const key=env.VERCEL_ENV==='preview'?'bebepunt-preview-only-no-production-writes':env.SUPABASE_SERVICE_ROLE_KEY;
   if(!key)return res.status(503).json({error:'unavailable'});
   try {
+   if(body.action==='estimate'){
+    if(Object.keys(body).some(k=>!['action','consent','version','latMilli','lonMilli','accuracy'].includes(k)))return res.status(400).json({error:'fields'});
+    if(body.consent!==true||body.version!==ZONE_CONSENT_VERSION)return res.status(400).json({error:'consent'});
+    const place=estimatedPlace(body.latMilli,body.lonMilli,body.accuracy),places=place?[place]:[];
+    return res.status(200).json({places,token:place?issueZoneToken(places,'device_estimate',key):null});
+   }
    if(body.action==='nearby'||body.action==='search'){
     const fields=body.action==='nearby'?['action','consent','version','latCell','lonCell','accuracy']:['action','query','country'];
     if(Object.keys(body).some(k=>!fields.includes(k)))return res.status(400).json({error:'fields'});

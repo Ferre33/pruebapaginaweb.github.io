@@ -9,6 +9,19 @@ begin
  result:=public.record_website_zone(p,repeat('a',64));
  if result is not false then raise exception 'retry was duplicated'; end if;
  if (select coalesce(sum(reports),0) from public.website_zone_daily)<>baseline+1 then raise exception 'incorrect total'; end if;
+ result:=public.record_website_zone(p||'{"method":"device_estimate","consent_version":"2026-11-29"}',repeat('d',64));
+ if result is not true then raise exception 'estimate not recorded';end if;
+ result:=public.record_website_zone(p||'{"method":"device_estimate","consent_version":"2026-11-29"}',repeat('d',64));
+ if result is not false then raise exception 'estimate duplicated';end if;
+ if (select coalesce(sum(reports),0) from public.website_zone_daily)<>baseline+2 then raise exception 'estimate total incorrect';end if;
+ begin
+  perform public.record_website_zone(p||'{"method":"device_estimate"}',repeat('e',64));
+  raise exception 'old consent accepted for automatic estimate';
+ exception when check_violation then null;end;
+ begin
+  perform public.record_website_zone(p||'{"consent_version":"invalid"}',repeat('f',64));
+  raise exception 'invalid consent version accepted';
+ exception when check_violation then null;end;
  begin
   perform public.record_website_zone(p||'{"latitude":39.06}',repeat('b',64));
   raise exception 'unexpected coordinate accepted';
@@ -39,8 +52,11 @@ set local role authenticated;
 do $$declare d jsonb;begin
  d:=public.website_zone_dashboard(30);
  if (d->>'reports')::bigint<1 or not jsonb_typeof(d->'locations')='array' then raise exception 'admin dashboard failed';end if;
+ if (d->>'estimated_reports')::bigint<1 then raise exception 'estimate metric missing';end if;
+ if (d->>'reports')::bigint<>(d->>'estimated_reports')::bigint+(d->>'device_reports')::bigint+(d->>'selected_reports')::bigint then raise exception 'methods not separated';end if;
+ if not exists(select 1 from jsonb_array_elements(d->'locations') z where (z->>'estimated_reports')::bigint>=1) then raise exception 'estimate per town missing';end if;
  begin perform public.website_zone_dashboard(0);raise exception 'invalid period accepted';exception when raise_exception then if sqlerrm<>'invalid_period' then raise;end if;end;
 end $$;
 reset role;
 rollback;
-select 'PASS: atomic count, duplicate suppression, coordinate rejection, admin-only RLS and rollback' as result;
+select 'PASS: legacy and estimated counts, consent versions, duplicate suppression, coordinate rejection, admin-only RLS and rollback' as result;
