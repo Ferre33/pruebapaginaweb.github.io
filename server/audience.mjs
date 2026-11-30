@@ -7,6 +7,11 @@ for (const prefix of ['', '/en']) {
     paths.set(`${prefix}/${section}/`, `/${section}/index.html`);
     paths.set(`${prefix}/${section}/index.html`, `/${section}/index.html`);
   }
+  // New collection pages share the existing collection bucket; no database schema change.
+  for (const collection of ['ceremonia','verano-2027']) {
+    paths.set(`${prefix}/colecciones/${collection}/`, '/colecciones/index.html');
+    paths.set(`${prefix}/colecciones/${collection}/index.html`, '/colecciones/index.html');
+  }
 }
 for (const page of ['index', 'inicio', 'catalogo', 'colecciones', 'producto', 'perfil']) {
   paths.set(`/portal/${page}.html`, `/portal/${page}.html`);

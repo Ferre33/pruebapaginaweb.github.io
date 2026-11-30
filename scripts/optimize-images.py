@@ -9,7 +9,7 @@ def save_webp(im,dest,quality):
     assert dest.read_bytes()==data
 
 ROOT=Path(__file__).resolve().parents[1]
-paths=['index.html','about/index.html','colecciones/index.html','contacto/index.html','para-tiendas/index.html','puntos-de-venta/index.html']
+paths=['index.html','about/index.html','colecciones/index.html','contacto/index.html','para-tiendas/index.html','puntos-de-venta/index.html','colecciones/ceremonia/index.html','colecciones/verano-2027/index.html']
 text='\n'.join((ROOT/p).read_text() for p in paths)+'\n'+'\n'.join(p.read_text() for p in (ROOT/'css').glob('*.css'))
 refs=sorted(set(re.findall(r'(?:/|\.\./)?img/([^\s\"\'<>;)]+\.(?:png|jpg|jpeg))',text)))
 manifest={}

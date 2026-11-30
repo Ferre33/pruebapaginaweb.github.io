@@ -12,8 +12,10 @@ ORIGIN=os.environ.get('SITE_ORIGIN','https://bebepunt.com').rstrip('/')
 SITE_NAME='BEBEPUNT COOP. V.'
 PAGES={
 'index.html': ('BEBEPUNT COOP. V. - Ropa de bebé para tiendas y almacenes','BEBEPUNT COOP. V. - Baby clothing for retailers and wholesalers','BEBEPUNT COOP. V.: diseño y fabricación de ropa de bebé en Ayora, Valencia. Colecciones de punto y ceremonia al por mayor para tiendas y almacenes.','BEBEPUNT COOP. V.: baby clothing designed and made in Ayora, Valencia, Spain. Wholesale knitwear and occasion wear for retailers and wholesalers.','BEBEPUNT COOP. V. - Ropa de bebé para tiendas y almacenes','BEBEPUNT COOP. V. - Baby clothing for retailers and wholesalers'),
-'about/index.html':('BEBEPUNT · Fabricación de ropa de bebé en Ayora','BEBEPUNT · Baby clothing made in Ayora, Spain','Conoce la historia familiar de BEBEPUNT desde 1967 y nuestra fabricación de ropa de bebé en Ayora, Valencia.','Discover BEBEPUNT’s family history since 1967 and our baby clothing manufacturing in Ayora, Valencia, Spain.','BEBEPUNT: Nuestra historia y fabricación en Ayora','BEBEPUNT: Our history and manufacturing in Ayora'),
+'about/index.html':('Fabricante de ropa de bebé en España | BEBEPUNT','Baby clothing manufacturer in Spain | BEBEPUNT','BEBEPUNT, fabricante de ropa de bebé en Ayora, Valencia. Diseño, punto y confección propios en España para tiendas de moda infantil y almacenes.','BEBEPUNT manufactures baby clothing in Ayora, Valencia, Spain. Our own design, knitwear production and garment making for retailers and wholesalers.','BEBEPUNT: Nuestra historia y fabricación en Ayora','BEBEPUNT: Our history and manufacturing in Ayora'),
 'colecciones/index.html':('Colecciones de ropa de bebé y ceremonia | BEBEPUNT','Baby clothing and occasion wear collections | BEBEPUNT','Descubre Ceremonia y Verano 27 de BEBEPUNT, ropa de bebé fabricada en Ayora. Otoño-Invierno: próximamente, enero de 2027. Catálogo para profesionales.','Explore BEBEPUNT occasion wear and Summer 27, baby clothing made in Ayora. Autumn-Winter: coming January 2027. Catalogue for retailers and wholesalers.','Colecciones de ropa de bebé y ceremonia','Baby clothing and occasion wear collections'),
+'colecciones/ceremonia/index.html':('Ropa de ceremonia para bebé al por mayor | BEBEPUNT','Wholesale baby occasion wear | BEBEPUNT','Colección de ceremonia BEBEPUNT: vestidos, jesusitos y conjuntos de bebé fabricados en España. Información y catálogo profesional para tiendas y almacenes.','BEBEPUNT occasion wear: baby dresses, dress sets and outfits made in Spain. Explore the collection and request trade information and catalogue access.','Ropa de ceremonia para bebé al por mayor','Wholesale baby occasion wear'),
+'colecciones/verano-2027/index.html':('Ropa de bebé Verano 27 para tiendas | BEBEPUNT','Summer 27 baby clothing for retailers | BEBEPUNT','Descubre Verano 27 de BEBEPUNT: peleles, vestidos y petos para bebé. Selección pública y catálogo para profesionales. Actualmente no disponible para pedidos.','Discover BEBEPUNT Summer 27: baby rompers, dresses and dungarees. Public preview and trade catalogue. This collection is not currently available to order.','Ropa de bebé Verano 27 para tiendas','Summer 27 baby clothing for retailers'),
 'para-tiendas/index.html':('Ropa de bebé al por mayor para tiendas y almacenes | BEBEPUNT','Wholesale baby clothing for retailers and wholesalers | BEBEPUNT','¿Tienes una tienda de moda infantil? Conoce BEBEPUNT, fabricante de ropa de bebé en España, y solicita información para distribuir nuestras colecciones.','Do you run a baby clothing shop? Discover BEBEPUNT, a baby clothing manufacturer in Spain, and enquire about stocking our collections.','Ropa de bebé al por mayor para tiendas y almacenes','Wholesale baby clothing for retailers and wholesalers'),
 'puntos-de-venta/index.html':('Sede y puntos de venta de BEBEPUNT en Ayora','BEBEPUNT headquarters in Ayora and stockists','Localiza la sede de BEBEPUNT COOP. V. en el Polígono Industrial San Antón de Ayora, Valencia. Abre el mapa para consultar cómo llegar.','Locate BEBEPUNT COOP. V. at San Antón Industrial Estate in Ayora, Valencia, Spain. Open the map to get directions to our headquarters.','Tiendas y puntos de venta BEBEPUNT','BEBEPUNT shops and stockists'),
 'contacto/index.html':('Contacto BEBEPUNT en Ayora | Tiendas y distribuidores','Contact BEBEPUNT in Ayora | Retailers and distributors','Contacta con BEBEPUNT COOP. V. en Ayora, Valencia: 961 890 616. Información sobre ropa de bebé, colecciones y distribución para tiendas y almacenes.','Contact BEBEPUNT COOP. V. in Ayora, Valencia, Spain: +34 961 890 616. Enquire about baby clothing, collections and wholesale distribution.','Contacta con BEBEPUNT','Contact BEBEPUNT')}
@@ -57,7 +59,7 @@ def optimize_assets(doc,path):
             img.set('src',entry['src']);img.set('width',str(entry['width']));img.set('height',str(entry['height']))
             if 'small' in entry:
                 img.set('srcset',f"{entry['small']} {entry['small_width']}w, {entry['src']} {entry['width']}w")
-                img.set('sizes','(max-width: 700px) 100vw, 50vw')
+                img.set('sizes','(max-width: 700px) calc(100vw - 48px), 360px' if img.xpath('ancestor::div[contains(@class,"cuadricula")]') else '(max-width: 700px) 100vw, 50vw')
         if not img.xpath('ancestor::header') and not img.xpath('ancestor::section[contains(@class,"cabecera-int")]'):
             img.set('loading','lazy')
     for el in doc.xpath('//*[@style]|//style'):
@@ -70,7 +72,8 @@ def optimize_assets(doc,path):
     head=doc.find('head')
     if path=='index.html':
         for el in head.xpath('./link[@id="hero-preload"]'):head.remove(el)
-        etree.SubElement(head,'link',id='hero-preload',rel='preload',href='/img/fondo-ceremonia.jpg',**{'as':'image','type':'image/jpeg','fetchpriority':'high'})
+        hero=manifest.get('/img/fondo-ceremonia.jpg',{}).get('src','/img/fondo-ceremonia.jpg')
+        etree.SubElement(head,'link',id='hero-preload',rel='preload',href=hero,**{'as':'image','type':'image/webp' if hero.endswith('.webp') else 'image/jpeg','fetchpriority':'high'})
 
 def portable_paths(doc, output_path):
     """Keep resources and navigation within the site when hosted in a subdirectory."""
@@ -150,10 +153,27 @@ def build():
         meta(name='twitter:card',content='summary');meta(name='twitter:title',content=title);meta(name='twitter:description',content=desc);meta(name='twitter:image',content=ORIGIN+'/img/logo-bebepunt-largo.png')
         org={'@type':'Organization','@id':ORIGIN+'/#organization','name':SITE_NAME,'legalName':SITE_NAME,'alternateName':'BEBEPUNT','url':ORIGIN+'/','logo':ORIGIN+'/img/logo-bebepunt-largo.png','telephone':'+34961890616','email':'contabilidadbebepunt@gmail.com','address':{'@type':'PostalAddress','streetAddress':'Polígono Industrial San Antón, parcela 31, 3','addressLocality':'Ayora','addressRegion':'Valencia','postalCode':'46620','addressCountry':'ES'},'sameAs':['https://www.instagram.com/bebepunt/','https://www.facebook.com/bebepunt']}
         website={'@type':'WebSite','@id':ORIGIN+'/#website','url':ORIGIN+'/','name':SITE_NAME,'alternateName':'BEBEPUNT','inLanguage':['es','en'],'publisher':{'@id':org['@id']}}
-        page_type={'about/index.html':'AboutPage','contacto/index.html':'ContactPage','colecciones/index.html':'CollectionPage'}.get(path,'WebPage')
+        page_type={'colecciones/ceremonia/index.html':'CollectionPage','colecciones/verano-2027/index.html':'CollectionPage','about/index.html':'AboutPage','contacto/index.html':'ContactPage','colecciones/index.html':'CollectionPage'}.get(path,'WebPage')
         webpage={'@type':page_type,'@id':canonical+'#webpage','url':canonical,'name':title,'description':desc,'inLanguage':lang,'isPartOf':{'@id':website['@id']},'about':{'@id':org['@id']}}
         graph=[org,website,webpage]
-        if path!='index.html':graph.append({'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Inicio' if lang=='es' else 'Home','item':ORIGIN+route('index.html',lang)},{'@type':'ListItem','position':2,'name':data[4 if lang=='es' else 5],'item':canonical}]})
+        if path!='index.html':
+            crumbs=[{'@type':'ListItem','position':1,'name':'Inicio' if lang=='es' else 'Home','item':ORIGIN+route('index.html',lang)}]
+            if path.startswith('colecciones/') and path!='colecciones/index.html':crumbs.append({'@type':'ListItem','position':2,'name':'Colecciones' if lang=='es' else 'Collections','item':ORIGIN+route('colecciones/index.html',lang)})
+            crumbs.append({'@type':'ListItem','position':len(crumbs)+1,'name':data[4 if lang=='es' else 5],'item':canonical})
+            graph.append({'@type':'BreadcrumbList','itemListElement':crumbs})
+        if path.startswith('colecciones/'):
+            items=[]
+            if path=='colecciones/index.html':
+                for child in ['colecciones/ceremonia/index.html','colecciones/verano-2027/index.html']:
+                    items.append({'@type':'ListItem','position':len(items)+1,'name':PAGES[child][4 if lang=='es' else 5],'url':ORIGIN+route(child,lang)})
+            else:
+                for article in doc.xpath('//section[@id="seleccion"]//article[@id]'):
+                    items.append({'@type':'ListItem','position':len(items)+1,'name':article.xpath('string(./h3)'),'url':canonical+'#'+article.get('id')})
+            webpage['mainEntity']={'@type':'ItemList','itemListElement':items}
+        for domain in ['https://fonts.googleapis.com','https://fonts.gstatic.com']:
+            if not head.xpath('./link[@rel="preconnect" and @href="'+domain+'"]'):
+                connection=etree.SubElement(head,'link',rel='preconnect',href=domain)
+                if 'gstatic' in domain:connection.set('crossorigin','anonymous')
         etree.SubElement(head,'script',type='application/ld+json',id='seo-schema').text=json.dumps({'@context':'https://schema.org','@graph':graph},ensure_ascii=False)
         etree.SubElement(etree.SubElement(head,'noscript',id='seo-noscript'),'style').text='.reveal{opacity:1!important;transform:none!important}'
         for holder in doc.xpath('//*[contains(concat(" ",@class," ")," idioma ")]'):

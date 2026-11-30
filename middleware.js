@@ -11,6 +11,10 @@ export const config = {
     '/en/about/', '/en/about/index.html', '/en/colecciones/', '/en/colecciones/index.html',
     '/en/contacto/', '/en/contacto/index.html', '/en/para-tiendas/', '/en/para-tiendas/index.html',
     '/en/puntos-de-venta/', '/en/puntos-de-venta/index.html',
+    '/colecciones/ceremonia/', '/colecciones/ceremonia/index.html',
+    '/colecciones/verano-2027/', '/colecciones/verano-2027/index.html',
+    '/en/colecciones/ceremonia/', '/en/colecciones/ceremonia/index.html',
+    '/en/colecciones/verano-2027/', '/en/colecciones/verano-2027/index.html',
     '/portal/index.html', '/portal/inicio.html', '/portal/catalogo.html',
     '/portal/colecciones.html', '/portal/producto.html', '/portal/perfil.html',
     '/politica-privacidad-bebepunt/privacidad/', '/politica-privacidad-bebepunt/privacidad/index.html'
