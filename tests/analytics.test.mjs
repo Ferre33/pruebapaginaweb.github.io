@@ -16,6 +16,14 @@ test('excludes admin, recovery, assets, unknown pages, bots, prefetches and priv
  for(const headers of [{'user-agent':'Googlebot'},{purpose:'prefetch'},{'sec-purpose':'prefetch;prerender'},{'next-router-prefetch':'1'},{dnt:'1'},{'sec-gpc':'1'},{accept:'application/json'},{'sec-fetch-dest':'image'},{'sec-fetch-mode':'cors'}])assert.equal(audienceBucket(req('/',headers)),null);
  for(const method of ['HEAD','POST'])assert.equal(audienceBucket(req('/',{},method)),null);
 });
+test('public collection pages retain aggregate measurement without collecting query data',()=>{
+ for(const prefix of ['', '/en'])for(const collection of ['ceremonia','verano-2027']){
+  const path=`${prefix}/colecciones/${collection}/index.html`;
+  assert(config.matcher.includes(path));
+  assert.equal(audienceBucket(req(path+'?email=private@example.test')).page,'/colecciones/index.html');
+  assert.equal(audienceBucket(req(path,{'sec-gpc':'1'})),null);
+ }
+});
 test('handles absent and invalid geography without persisting arbitrary header content',()=>{
  const p=audienceBucket(req('/',{'x-vercel-ip-country':'invalid','x-vercel-ip-country-region':'','x-vercel-ip-city':'%E0%A4%A'}));
  assert.deepEqual(p,{page:'/index.html',country:'Unknown',region:'Unknown',city:'Unknown'});

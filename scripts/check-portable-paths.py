@@ -18,4 +18,4 @@ for page in cfg['PAGES']:
     target=root/unquote(resolved[len(prefix):])
     if resolved.endswith('/'):target=target/'index.html'
     assert target.is_file(),(path,ref,target)
-print('PASS: assets, CSS, scripts, srcset, backgrounds and navigation on both root and GitHub Pages subpath; 12 ES/EN pages.')
+print(f'PASS: assets, CSS, scripts, srcset, backgrounds and navigation on both root and GitHub Pages subpath; {2*len(cfg["PAGES"])} ES/EN pages.')

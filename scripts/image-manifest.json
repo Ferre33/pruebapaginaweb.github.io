@@ -277,5 +277,12 @@
     "height": 464,
     "original_bytes": 136325,
     "bytes": 11772
+  },
+  "/img/fondo-ceremonia.jpg": {
+    "src": "/img/optimized/fondo-ceremonia.webp",
+    "width": 1376,
+    "height": 768,
+    "original_bytes": 561238,
+    "bytes": 49076
   }
 }

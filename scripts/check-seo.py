@@ -37,7 +37,7 @@ for page in pages:
 assert sorted(etree.parse(str(root/'sitemap.xml')).xpath('//*[local-name()="loc"]/text()'))==sorted(urls)
 for p in (root/'portal').glob('*.html'):
  assert 'noindex' in p.read_text(),p
-print('PASS: 12 public language pages, headings, canonical/hreflang, structured data, local links, sitemap and private noindex.')
+print(f'PASS: {len(urls)} public language pages, headings, canonical/hreflang, structured data, local links, sitemap and private noindex.')
 
 from PIL import Image
 manifest=json.loads((root/'scripts/image-manifest.json').read_text()) if (root/'scripts/image-manifest.json').exists() else {}
@@ -55,3 +55,28 @@ home=html.parse(str(root/'index.html'))
 assert home.xpath('string(//title)')=='BEBEPUNT COOP. V. - Ropa de bebé para tiendas y almacenes'
 assert 'z_Y7TXx0eyC7eQEiXsnPd7C9jQsH6Eit5PE9rXYGEyo' in home.xpath('//meta[@name="google-site-verification"]/@content')
 print('PASS: optimized images decode, responsive sources exist, verification tag present.')
+
+# Public previews remain limited to three existing models; private commerce stays private.
+for lang in ('es','en'):
+ prefix='en/' if lang=='en' else ''
+ for collection in ('ceremonia','verano-2027'):
+  path=prefix+'colecciones/'+collection+'/index.html';doc=html.parse(str(root/path))
+  assert len(doc.xpath('//section[@id="seleccion"]//img'))==3,path
+  assert len(doc.xpath('//section[@id="seleccion"]//article/h3'))==3,path
+  assert not doc.xpath('//input[@type="number"]|//button[contains(@id,"cart")]'),path
+  graph=json.loads(doc.xpath('string(//script[@id="seo-schema"])'))['@graph']
+  collection_page=next(x for x in graph if x['@type']=='CollectionPage')
+  assert len(collection_page['mainEntity']['itemListElement'])==3,path
+  assert not any(x.get('@type') in ('Offer','Product','AggregateRating') for x in graph),path
+  assert len(next(x for x in graph if x['@type']=='BreadcrumbList')['itemListElement'])==3,path
+  for item in collection_page['mainEntity']['itemListElement']:
+   assert doc.xpath('//*[@id="'+urlsplit(item['url']).fragment+'"]'),path
+  assert 'not currently available to order' in doc.xpath('string(//p[@class="seo-notice"])') if lang=='en' and collection=='verano-2027' else True
+ # Every nested collection is reachable from both the hub and the retailer page.
+ for source in ('colecciones/index.html','para-tiendas/index.html'):
+  path=prefix+source;doc=html.parse(str(root/path))
+  links={urlsplit(urljoin('/'+path,v)).path for v in doc.xpath('//a/@href')}
+  for collection in ('ceremonia','verano-2027'):assert '/'+prefix+'colecciones/'+collection+'/index.html' in links,(path,collection)
+ preload=html.parse(str(root/(prefix+'index.html'))).xpath('//link[@id="hero-preload"]/@href')[0]
+ assert preload.endswith('fondo-ceremonia.webp')
+print('PASS: three-model previews, translated collection links, breadcrumbs, no public offers and matching optimized hero preload.')
