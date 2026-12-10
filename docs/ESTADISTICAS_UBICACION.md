@@ -1,5 +1,7 @@
 # Estadísticas geográficas · 29 noviembre 2026
 
+Actualización del 10 de diciembre: el contador de solicitudes de páginas descrito aquí queda como histórico. La nueva serie con filtros de navegación y bots se documenta en [AUDIENCIA_HUMANA.md](AUDIENCIA_HUMANA.md). Las aportaciones voluntarias de localidad de este documento siguen independientes.
+
 El panel distingue dos fuentes que no se suman: páginas solicitadas con estimación por conexión a Internet y aportaciones voluntarias con permiso de ubicación. Las páginas no son personas únicas. Las aportaciones tampoco lo son, ni representan a todos los visitantes.
 
 ## Aviso y permisos
