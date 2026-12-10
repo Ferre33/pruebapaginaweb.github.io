@@ -2,52 +2,103 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
-import {audienceBucket,recordAudience} from '../server/audience.mjs';
-import middleware,{config} from '../middleware.js';
-const req=(path='/en/contacto/',headers={},method='GET')=>new Request('https://pruebapaginawebgithubio.vercel.app'+path,{method,headers:{accept:'text/html','user-agent':'Mozilla/5.0','sec-fetch-dest':'document','sec-fetch-mode':'navigate','x-vercel-ip-country':'ES','x-vercel-ip-country-region':'MU','x-vercel-ip-city':'Murcia',...headers}});
-test('counts only a whitelisted page and coarse geography, never identifiers',()=>{
- const p=audienceBucket(req('/en/contacto/?email=private@example.test',{'cookie':'sid=secret','x-forwarded-for':'203.0.113.50',authorization:'Bearer secret','referer':'https://example.test/?token=private'}));
- assert.deepEqual(p,{page:'/contacto/index.html',country:'ES',region:'MU',city:'Murcia'});
- assert.equal(audienceBucket(req('/')).page,'/index.html');
- assert.equal(audienceBucket(req('/en/index.html')).page,'/index.html');
+import {audiencePage,audienceGeography} from '../server/audience.mjs';
+import {createAudienceHandler} from '../api/audience.js';
+import {startHumanAudience} from '../js/human-audience.mjs';
+import {EXCLUSION_KEY,excludeThisBrowser} from '../js/audience-preferences.mjs';
+const timestamp=1796922000000;
+const env={VERCEL_ENV:'production',SUPABASE_URL:'https://example.test',SUPABASE_SERVICE_ROLE_KEY:'test-only'};
+const proof={isHuman:true,isBot:false,isVerifiedBot:false,bypassed:false};
+const body=()=>({path:'/',operationId:'d25866ef-a0da-4bae-80b1-e9b081dc2897',startedAt:timestamp,visibleMs:3200,interacted:true,dryRun:false});
+const headers=()=>({host:'bebepunt.com',origin:'https://bebepunt.com','content-type':'application/json','user-agent':'Mozilla/5.0','sec-fetch-site':'same-origin','sec-fetch-dest':'empty','x-is-human':'test-proof','x-vercel-ip-country':'ES','x-vercel-ip-country-region':'VC','x-vercel-ip-city':'Ayora'});
+async function request({h={},b={},method='POST',verification=proof,environment=env,send=async()=>({ok:true,json:async()=>true}),verify}={}){
+ let code,result,checks=0,writes=0;
+ const handler=createAudienceHandler({env:environment,now:()=>timestamp,verify:verify|| (async options=>{checks++;assert.equal(options.advancedOptions.checkLevel,'basic');assert.equal(options.developmentOptions.isDevelopment,false);return verification;}),send:async(...args)=>{writes++;return send(...args);}});
+ const res={setHeader(){},status(n){code=n;return this;},json(v){result=v;return this;}};
+ await handler({method,headers:{...headers(),...h},body:typeof b==='string'?b:{...body(),...b}},res);
+ return {code,result,checks,writes};
+}
+test('only whitelisted page buckets and sanitized geography enter aggregates',()=>{
+ assert.equal(audiencePage('/en/colecciones/ceremonia/index.html'),'/colecciones/index.html');
+ assert.equal(audiencePage('/en/'),'/index.html');
+ for(const path of ['/portal/admin.html','/portal/estadisticas.html','/portal/ultimas-tallas.html','/portal/recuperar.html','/img/a.png','/missing','/?email=private@example.test'])assert.equal(audiencePage(path),null);
+ assert.deepEqual(audienceGeography(new Headers({'x-vercel-ip-country':'invalid','x-vercel-ip-city':'person@example.test','x-vercel-ip-country-region':'%E0%A4%A'})),{country:'Unknown',region:'Unknown',city:'Unknown'});
+ assert.equal(audienceGeography(new Headers({'x-vercel-ip-city':'Val%C3%A8ncia'})).city,'València');
 });
-test('excludes admin, recovery, assets, unknown pages, bots, prefetches and privacy signals',()=>{
- for(const path of ['/portal/admin.html','/portal/estadisticas.html','/portal/recuperar.html','/portal/ultimas-tallas.html','/api/contact','/img/bebe1.jpg','/unknown','/en/portal/index.html'])assert.equal(audienceBucket(req(path)),null);
- for(const headers of [{'user-agent':'Googlebot'},{purpose:'prefetch'},{'sec-purpose':'prefetch;prerender'},{'next-router-prefetch':'1'},{dnt:'1'},{'sec-gpc':'1'},{accept:'application/json'},{'sec-fetch-dest':'image'},{'sec-fetch-mode':'cors'}])assert.equal(audienceBucket(req('/',headers)),null);
- for(const method of ['HEAD','POST'])assert.equal(audienceBucket(req('/',{},method)),null);
+test('qualified human page sends only aggregate geography and an unlinked operation hash',async()=>{
+ const r=await request({h:{cookie:'unrelated=secret','x-forwarded-for':'203.0.113.1',referer:'https://search.test/?q=private'},send:async(url,options)=>{
+  assert.equal(url,'https://example.test/rest/v1/rpc/record_website_human_pageview');
+  const data=JSON.parse(options.body);assert.deepEqual(data.p,{page:'/index.html',country:'ES',region:'VC',city:'Ayora'});assert.match(data.receipt,/^[a-f0-9]{64}$/);assert.deepEqual(Object.keys(data),['p','receipt']);assert(options.signal);return {ok:true,json:async()=>true};
+ }});
+ assert.equal(r.result.recorded,true);assert.equal(r.checks,1);assert.equal(r.writes,1);
 });
-test('public collection pages retain aggregate measurement without collecting query data',()=>{
- for(const prefix of ['', '/en'])for(const collection of ['ceremonia','verano-2027']){
-  const path=`${prefix}/colecciones/${collection}/index.html`;
-  assert(config.matcher.includes(path));
-  assert.equal(audienceBucket(req(path+'?email=private@example.test')).page,'/colecciones/index.html');
-  assert.equal(audienceBucket(req(path,{'sec-gpc':'1'})),null);
+test('detected, verified, bypassed, unknown and failed bot checks never write',async()=>{
+ for(const verification of [{isHuman:false,isBot:true},{...proof,isVerifiedBot:true},{...proof,bypassed:true},{},null]){
+  const r=await request({verification});assert.equal(r.result.recorded,false);assert.equal(r.writes,0);
  }
+ const r=await request({verify:async()=>{throw Error('offline');}});assert.equal(r.code,503);assert.equal(r.writes,0);
 });
-test('handles absent and invalid geography without persisting arbitrary header content',()=>{
- const p=audienceBucket(req('/',{'x-vercel-ip-country':'invalid','x-vercel-ip-country-region':'','x-vercel-ip-city':'%E0%A4%A'}));
- assert.deepEqual(p,{page:'/index.html',country:'Unknown',region:'Unknown',city:'Unknown'});
- assert.equal(audienceBucket(req('/',{'x-vercel-ip-city':'Val%C3%A8ncia'})).city,'València');
- assert.equal(audienceBucket(req('/',{'x-vercel-ip-city':'person@example.test'})).city,'Unknown');
+test('missing proof, bots, privacy signals, precrawls, test bypasses and wrong origins do not count',async()=>{
+ for(const h of [{'x-is-human':''},{'user-agent':'Googlebot'},{'user-agent':'Mozilla/5.0 HeadlessChrome'},{dnt:'1'},{'sec-gpc':'1'},{purpose:'prefetch'},{'x-vercel-protection-bypass':'test'},{cookie:'__vercel_protection_bypass=test'},{origin:'https://evil.test'},{'sec-fetch-site':'cross-site'},{'sec-fetch-dest':'document'},{host:'deployment.vercel.app',origin:'https://deployment.vercel.app'}]){
+  const r=await request({h});assert.equal(r.result.recorded,false,JSON.stringify(h));assert.equal(r.writes,0);assert.equal(r.checks,0);
+ }
+ assert.equal((await request({method:'GET'})).code,405);
 });
-test('background counter sends only a bucket and survives network/database failures',async()=>{
- const p=audienceBucket(req());let called=0;
- const env={SUPABASE_URL:'https://example.test/',SUPABASE_SERVICE_ROLE_KEY:'test-only'};
- assert.equal(await recordAudience(p,env,async(url,options)=>{called++;assert.equal(url,'https://example.test/rest/v1/rpc/record_website_pageview');assert.deepEqual(JSON.parse(options.body),{p});assert(options.signal);return {ok:true};}),true);
- assert.equal(called,1);
- assert.equal(await recordAudience(p,env,async()=>{throw Error('offline');}),false);
- assert.equal(await recordAudience(p,env,async()=>({ok:false})),false);
- assert.equal(await recordAudience(p,{},()=>{throw Error('must not run');}),false);
+test('rejects forged geography, unknown fields, no interaction, short/expired events and large bodies',async()=>{
+ for(const b of [{country:'US'},{email:'someone@example.test'},{path:'/admin'},{interacted:false},{visibleMs:1000},{startedAt:timestamp-300001},{startedAt:timestamp+30001},{operationId:'not-a-uuid'},{dryRun:'false'}]){
+  const r=await request({b});assert.equal(r.code,400,JSON.stringify(b));assert.equal(r.writes,0);
+ }
+ assert.equal((await request({b:'a'.repeat(1201)})).code,413);
 });
-test('previews pass through without collecting and matchers do not invoke on assets',()=>{
- const previous=process.env.VERCEL_ENV;process.env.VERCEL_ENV='preview';
- try {assert.equal(middleware(req()).headers.get('x-middleware-next'),'1');}finally{if(previous===undefined)delete process.env.VERCEL_ENV;else process.env.VERCEL_ENV=previous;}
- for(const path of config.matcher)assert(audienceBucket(req(path)),path);
- assert(!config.matcher.some(p=>p.includes('api/')||p.includes('img/')||p.includes('admin')));
+test('previews and explicit test events can verify but never write production totals',async()=>{
+ const r=await request({b:{dryRun:true}});assert.equal(r.result.reason,'test_verified');assert.equal(r.checks,1);assert.equal(r.writes,0);
+ const h={host:'preview.vercel.app',origin:'https://preview.vercel.app'};
+ const p=await request({environment:{...env,VERCEL_ENV:'preview'},h,b:{dryRun:true}});assert.equal(p.result.reason,'test_verified');assert.equal(p.writes,0);
+ const p2=await request({environment:{...env,VERCEL_ENV:'preview'},h});assert.equal(p2.checks,0);assert.equal(p2.writes,0);
 });
-test('legacy session tracking remains removed without starting requests in unsupported pages',()=>{
- const removed=[];
- vm.runInNewContext(fs.readFileSync(new URL('../js/analytics.js',import.meta.url),'utf8'),{document:{currentScript:null},localStorage:{removeItem:k=>removed.push(k)},sessionStorage:{removeItem:k=>removed.push(k)},fetch:()=>{throw Error('automatic browser analytics must remain disabled');}});
+test('authenticated administrators are excluded using a verified account, clients can count without storing identity',async()=>{
+ for(const role of ['admin','shop']){
+  const calls=[];
+  const r=await request({h:{authorization:'Bearer test-token'},send:async(url,options)=>{
+   calls.push(url);
+   if(url.endsWith('/auth/v1/user'))return {ok:true,json:async()=>({id:'23c950bd-8f8f-4bfc-b7e8-5851adb42e86'})};
+   if(url.includes('/profiles?'))return {ok:true,json:async()=>[{role}]};
+   assert(!options.body.includes('23c950bd'));return {ok:true,json:async()=>true};
+  }});
+  assert.equal(r.result.recorded,role==='shop');assert.equal(calls.length,role==='admin'?2:3);
+ }
+ const r=await request({h:{authorization:'Bearer invalid'},send:async()=>({ok:false})});assert.equal(r.result.reason,'unverified_account');assert.equal(r.writes,1);
+});
+test('database duplicates remain false and outages do not become successful measurements',async()=>{
+ assert.equal((await request({send:async()=>({ok:true,json:async()=>false})})).result.recorded,false);
+ for(const send of [async()=>({ok:false}),async()=>{throw Error('unavailable');}])assert.equal((await request({send})).code,503);
+ assert.equal((await request({environment:{VERCEL_ENV:'production'}})).code,503);
+});
+function browser({host='bebepunt.com',path='/',webdriver=false,excluded=false,dnt=false}={}){
+ let time=0,tick,callbacks=new Map(),eventListeners=new Map(),calls=[];const saved=new Map(excluded?[[EXCLUSION_KEY,'1']]:[]);
+ const storage={getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v)};
+ const doc={visibilityState:'visible',prerendering:false,addEventListener:(k,fn)=>callbacks.set(k,fn),removeEventListener:k=>callbacks.delete(k)};
+ const win={location:{href:`https://${host}${path}`},crypto:{randomUUID:()=>body().operationId},localStorage:storage,sessionStorage:storage,setTimeout:()=>2,clearTimeout(){},setInterval:fn=>{tick=fn;return 1;},clearInterval(){},addEventListener:(k,fn)=>eventListeners.set(k,fn),removeEventListener:k=>eventListeners.delete(k),fetch:async(url,options)=>{calls.push(JSON.parse(options.body));return {json:async()=>({recorded:true})};}};
+ startHumanAudience({win,doc,nav:{webdriver,doNotTrack:dnt?'1':'0',userAgent:'Mozilla/5.0'},clock:()=>time,now:()=>timestamp+time,loadBot:async()=>({initBotId:()=>{}})});
+ return {calls,storage,advance:n=>{time+=n;tick?.();},event:(type,trusted=true)=>callbacks.get(type)?.({isTrusted:trusted}),hidden:v=>{doc.visibilityState=v?'hidden':'visible';callbacks.get('visibilitychange')?.();}};
+}
+const settle=()=>new Promise(resolve=>setImmediate(resolve));
+test('browser waits for visible time AND a trusted interaction, then sends only once',async()=>{
+ const b=browser();b.advance(5000);await settle();assert.equal(b.calls.length,0);
+ b.event('pointerdown',false);await settle();assert.equal(b.calls.length,0);
+ b.event('keydown');await settle();assert.equal(b.calls.length,1);
+ b.event('wheel');b.advance(5000);await settle();assert.equal(b.calls.length,1);
+ assert.equal(b.calls[0].visibleMs,5000);
+});
+test('hidden time, webdriver, DNT, admin browsers and non-production hosts cannot count',async()=>{
+ for(const config of [{host:'preview.vercel.app'},{path:'/portal/admin.html'},{webdriver:true},{excluded:true},{dnt:true}]){const b=browser(config);b.event('pointerdown');b.advance(10000);await settle();assert.equal(b.calls.length,0);}
+ const b=browser();b.hidden(true);b.event('wheel');b.advance(20000);b.hidden(false);b.advance(2999);await settle();assert.equal(b.calls.length,0);b.advance(1);await settle();assert.equal(b.calls.length,1);
+});
+test('new browser exclusions are checked again before sending',async()=>{
+ const b=browser();b.event('pointerdown');excludeThisBrowser(b.storage);b.advance(4000);await settle();assert.equal(b.calls.length,0);
+});
+test('legacy tracking remains retired on unsupported pages',()=>{
+ const removed=[];vm.runInNewContext(fs.readFileSync(new URL('../js/analytics.js',import.meta.url),'utf8'),{document:{currentScript:null},localStorage:{removeItem:k=>removed.push(k)},sessionStorage:{removeItem:k=>removed.push(k)}});
  assert.deepEqual(removed,['bebepunt.analytics.choice.v1','bebepunt.analytics.session.v1']);
 });
 test('ceremony compositions preserve both materials on both Alma sets',()=>{
