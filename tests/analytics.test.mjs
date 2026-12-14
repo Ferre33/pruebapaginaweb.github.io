@@ -76,12 +76,20 @@ test('database duplicates remain false and outages do not become successful meas
 function browser({host='bebepunt.com',path='/',webdriver=false,excluded=false,dnt=false}={}){
  let time=0,tick,callbacks=new Map(),eventListeners=new Map(),calls=[];const saved=new Map(excluded?[[EXCLUSION_KEY,'1']]:[]);
  const storage={getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)};
- const doc={visibilityState:'visible',prerendering:false,addEventListener:(k,fn)=>callbacks.set(k,fn),removeEventListener:k=>callbacks.delete(k)};
+ const modal={open:false};
+ const doc={visibilityState:'visible',prerendering:false,getElementById:id=>id==='zone-panel'?modal:null,addEventListener:(k,fn)=>callbacks.set(k,fn),removeEventListener:k=>callbacks.delete(k)};
  const win={location:{href:`https://${host}${path}`},crypto:{randomUUID:()=>body().operationId},localStorage:storage,sessionStorage:storage,setTimeout:()=>2,clearTimeout(){},setInterval:fn=>{tick=fn;return 1;},clearInterval(){},addEventListener:(k,fn)=>eventListeners.set(k,fn),removeEventListener:k=>eventListeners.delete(k),fetch:async(url,options)=>{calls.push(JSON.parse(options.body));return {json:async()=>({recorded:true})};}};
  startHumanAudience({win,doc,nav:{webdriver,doNotTrack:dnt?'1':'0',userAgent:'Mozilla/5.0'},clock:()=>time,now:()=>timestamp+time,protect:async()=>{}});
- return {calls,storage,advance:n=>{time+=n;tick?.();},event:(type,trusted=true)=>callbacks.get(type)?.({isTrusted:trusted}),hidden:v=>{doc.visibilityState=v?'hidden':'visible';callbacks.get('visibilitychange')?.();}};
+ return {calls,storage,advance:n=>{time+=n;tick?.();},event:(type,trusted=true)=>callbacks.get(type)?.({isTrusted:trusted}),hidden:v=>{doc.visibilityState=v?'hidden':'visible';callbacks.get('visibilitychange')?.();},notice:open=>{modal.open=open;callbacks.get('bebepunt:zone-visibility')?.();}};
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
+test('reading or using the location dialog is not a page view or a navigation gesture',async()=>{
+ const b=browser();b.notice(true);b.advance(6000);b.event('pointerdown');b.event('keydown');
+ b.notice(false);b.advance(3000);await settle();assert.equal(b.calls.length,0);
+ const c=browser();c.notice(true);c.advance(8000);c.notice(false);
+ c.event('wheel');c.advance(2999);await settle();assert.equal(c.calls.length,0);
+ c.advance(1);await settle();assert.equal(c.calls.length,1);assert.equal(c.calls[0].visibleMs,3000);
+});
 test('browser waits for visible time AND a trusted interaction, then sends only once',async()=>{
  const b=browser();b.advance(5000);await settle();assert.equal(b.calls.length,0);
  b.event('pointerdown',false);await settle();assert.equal(b.calls.length,0);
