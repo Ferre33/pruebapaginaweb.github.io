@@ -1,8 +1,9 @@
 import {formOrigins} from '../server/form-security.mjs';
 import {nearbyPlaces, searchPlaces, placeById, estimatedPlace} from '../server/geography.mjs';
 import {issueZoneToken,verifyZoneToken,ZONE_CONSENT_VERSION} from '../server/zone-consent.mjs';
+import {ignoredRequest,humanCheck,liveHost} from '../server/audience-check.mjs';
 
-export function createZoneHandler({env=process.env,send=fetch}={}) {
+export function createZoneHandler({env=process.env,send=fetch,verify}={}) {
  return async function handler(req,res) {
   res.setHeader('Cache-Control','no-store');res.setHeader('Vary','Origin');
   const origin=req.headers.origin;
@@ -44,6 +45,7 @@ export function createZoneHandler({env=process.env,send=fetch}={}) {
    const proof=verifyZoneToken(body.token,body.placeId,key), place=placeById(body.placeId);
    if(!proof||!place)return res.status(400).json({error:'expired'});
    if(env.VERCEL_ENV!=='production')return res.status(200).json({recorded:false,preview:true});
+   if(!liveHost(req.headers.host)||origin!=='https://'+req.headers.host||ignoredRequest(req.headers)||await humanCheck(req.headers,verify))return res.status(200).json({recorded:false});
    if(!env.SUPABASE_URL)return res.status(503).json({error:'unavailable'});
    const p={country:place.country,region:place.region||'Unknown',province:place.province||'Unknown',city:place.city,method:proof.method,consent_version:ZONE_CONSENT_VERSION};
    const result=await send(`${env.SUPABASE_URL.replace(/\/$/,'')}/rest/v1/rpc/record_website_zone`,{
