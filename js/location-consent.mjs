@@ -3,7 +3,7 @@ export const CHOICE_KEY='bebepunt.zone.preference.v1';
 export const CONSENT_VERSION='2026-11-29';
 export function coordinateCell(coords) {
   // Ask for high accuracy, but transmit only thousandths of a degree (not raw GPS).
-  if(!coords||!Number.isFinite(coords.latitude)||Math.abs(coords.latitude)>90||!Number.isFinite(coords.longitude)||Math.abs(coords.longitude)>180||!Number.isFinite(coords.accuracy)||coords.accuracy<0||coords.accuracy>500)return null;
+  if(!coords||!Number.isFinite(coords.latitude)||Math.abs(coords.latitude)>90||!Number.isFinite(coords.longitude)||Math.abs(coords.longitude)>180||!Number.isFinite(coords.accuracy)||coords.accuracy<0||coords.accuracy>150)return null;
   return {latMilli:Math.round(coords.latitude*1000),lonMilli:Math.round(coords.longitude*1000),accuracy:Math.ceil(coords.accuracy/10)*10};
 }
 export function savedChoice(storage, now=Date.now()) {
@@ -32,48 +32,112 @@ export async function collectDeviceZone({geolocation,send,isAllowed}) {
     return response.recorded?'recorded':response.preview?'preview':'unavailable';
   }catch{return isAllowed()?'unavailable':'cancelled';}
 }
-export function startLocationConsent({rootURL=new URL('../',import.meta.url),delay=6000}={}) {
-  if(document.getElementById('zone-preferences'))return;
-  const production=['bebepunt.com','www.bebepunt.com','pruebapaginawebgithubio.vercel.app'].includes(location.hostname);
+export function startLocationConsent({rootURL=new URL('../',import.meta.url)}={}) {
+  if(document.getElementById('zone-panel'))return;
+  const production=['bebepunt.com','www.bebepunt.com'].includes(location.hostname);
   const preview=location.hostname.endsWith('.vercel.app');
   if(!production&&!preview)return;
+  // A shareable visual preview must never ask for GPS, update consent or post a report.
+  const demo=testMode()&&new URL(location.href).searchParams.get('zone_preview')==='1';
   const excluded=()=>navigator.webdriver||browserExcluded()||testMode();
-  if(excluded())return;
+  if(!demo&&excluded())return;
   if(['admin','estadisticas','recuperar','ultimas-tallas','simulacion'].includes(document.body.dataset.page))return;
-  const blocked=()=>excluded()||navigator.globalPrivacyControl===true||navigator.doNotTrack==='1'||window.doNotTrack==='1';
+  const privacySignal=()=>navigator.globalPrivacyControl===true||navigator.doNotTrack==='1'||window.doNotTrack==='1';
+  const blocked=()=>excluded()||privacySignal();
   const tr=(es,en)=>(window.BEBEPUNT_I18N?.lang||document.documentElement.lang)==='en'?en:es;
-  const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('css/location-consent.css?v=20261129',rootURL).href;document.head.append(stylesheet);
-  const entry=document.createElement('button');entry.id='zone-preferences';entry.type='button';entry.className='zone-preferences';
-  (document.querySelector('footer')||document.body).append(entry);
-  const panel=document.createElement('section');panel.id='zone-panel';panel.hidden=true;panel.setAttribute('aria-labelledby','zone-title');panel.setAttribute('role','region');document.body.append(panel);
-  let epoch=0,controller=null,timer,openedBy=null,memoryChoice=null,outcome='';
-  const choice=()=>{try{return savedChoice(localStorage)||memoryChoice;}catch{return memoryChoice;}};
+  const policy=new URL('politica-privacidad-bebepunt/privacidad/index.html#section-14',rootURL);
+  const isLegal=location.pathname.includes('/politica-privacidad-bebepunt/');
+  const entry=document.querySelector('[data-zone-preferences]')||document.createElement('a');
+  entry.id='zone-preferences';
+  entry.href=policy.href;
+  entry.setAttribute('aria-haspopup','dialog');
+  const panel=document.createElement('dialog');
+  if(typeof panel.showModal!=='function')return; // Static footer link still opens the policy.
+  panel.id='zone-panel';
+  panel.setAttribute('aria-labelledby','zone-title');
+  panel.setAttribute('aria-describedby','zone-question zone-detail');
+  document.body.append(panel);
+  let epoch=0,controller=null,manual=false,memoryChoice=null,outcome='';
+  const choice=()=>{if(demo)return null;try{return savedChoice(localStorage)||memoryChoice;}catch{return memoryChoice;}};
   const remember=value=>{memoryChoice=value;try{localStorage.setItem(CHOICE_KEY,JSON.stringify({version:CONSENT_VERSION,choice:value,expires:Date.now()+90*86400000}));}catch{}};
   const cancelPending=()=>{epoch++;controller?.abort();controller=null;};
-  function close(){clearTimeout(timer);panel.hidden=true;openedBy?.focus();}
-  function decline(){cancelPending();remember('declined');outcome='';close();}
-  function open(manual=false){clearTimeout(timer);cancelPending();openedBy=manual?entry:null;panel.hidden=false;render();if(manual)panel.querySelector('button')?.focus();}
-  function render() {
+  function visibility(){
+    document.documentElement.classList.toggle('zone-open',panel.open);
+    document.dispatchEvent(new Event('bebepunt:zone-visibility'));
+  }
+  function close(){
+    if(!panel.open)return;
+    panel.close();
+    visibility();
+    if(manual)entry.focus({preventScroll:true});
+  }
+  function decline(){
+    cancelPending();
+    if(!demo)remember('declined');
+    outcome='';
+    close();
+  }
+  function accept(){
+    if(demo)return close();
+    if(blocked())return;
+    cancelPending();
+    remember('accepted');
+    outcome='';
+    const current=epoch;
+    close();
+    // Only the explicit consent action can trigger a single browser permission request.
+    collectDeviceZone({geolocation:navigator.geolocation,send:request,
+      isAllowed:()=>current===epoch&&choice()==='accepted'&&!blocked()})
+      .then(result=>{if(current===epoch)outcome=result;});
+  }
+  function open(fromFooter=false){
+    if(panel.open)return;
+    manual=fromFooter;
+    renderPanel();
+    panel.showModal();
+    panel.scrollTop=0;
+    visibility();
+  }
+  function renderEntry() {
     if(!entry.isConnected)(document.querySelector('footer')||document.body).append(entry);
-    entry.textContent=tr('Preferencias de ubicación','Location preferences');
-    if(panel.hidden)return;
+    entry.textContent=tr('Cookies y ubicación','Cookies and location');
+  }
+  function renderPanel() {
+    const disabled=!demo&&blocked();
     let status='';
-    if(blocked())status=tr('Respetamos la señal de privacidad de tu navegador y no solicitamos tu ubicación.','We respect your browser’s privacy signal and do not request your location.');
-    else if(['unavailable','imprecise'].includes(outcome))status=tr('No se ha registrado una localidad: el dispositivo no pudo facilitar una ubicación suficientemente precisa. Puedes reintentarlo al aceptar.','No town was recorded: the device could not provide a sufficiently accurate location. Accept to try again.');
-    else if(choice()==='accepted')status=tr('Ya aceptaste. Rechazar retira el consentimiento para futuros envíos; aceptar solicita una nueva lectura.','You previously accepted. Reject withdraws consent for future submissions; accept requests a new reading.');
-    panel.innerHTML=`<h2 id="zone-title">${tr('Privacidad y ubicación','Privacy and location')}</h2>
-      <p>${tr('¿Nos permites usar la ubicación precisa de tu dispositivo para conocer desde qué localidad se visita BEBEPUNT? Solo la usaremos para estadísticas por zonas.','May we use your device’s precise location to understand which towns visit BEBEPUNT? We will only use it for statistics by area.')}</p>
-      <p class="zone-detail">${tr('Al aceptar, el navegador puede pedirte permiso. Calcularemos la localidad cercana sin más pasos; no guardaremos las coordenadas ni las vincularemos a tu cuenta. Puedes rechazar y seguir navegando.','After you accept, your browser may ask for permission. We will estimate the nearby town without further steps; we will not store coordinates or link them to your account. You can reject and keep browsing.')} <a href="${new URL('politica-privacidad-bebepunt/privacidad/index.html#section-14',rootURL).href}">${tr('Política de privacidad','Privacy policy')}</a></p>
-      <div class="zone-actions"><button type="button" id="zone-accept" ${blocked()?'disabled':''}>${tr('Aceptar y continuar','Accept and continue')}</button><button type="button" id="zone-decline">${tr('Rechazar y cerrar','Reject and close')}</button></div>
-      <p class="zone-detail">${tr('Recordamos tu decisión 90 días, sin cookies de medición. Puedes cambiarla en «Preferencias de ubicación», al pie de la página.','We remember your choice for 90 days, without analytics cookies. You can change it in “Location preferences” at the bottom of the page.')}</p>
-      ${status?`<p id="zone-status" role="status">${status}</p>`:''}`;
+    if(demo)status=tr('Vista previa: no se pedirá tu ubicación ni se guardará tu elección.','Preview: your location will not be requested and your choice will not be saved.');
+    else if(disabled)status=tr('Respetamos la señal de privacidad de tu navegador. No solicitaremos tu ubicación.','Your browser’s privacy signal is active. We will not ask for your location.');
+    else if(['unavailable','imprecise'].includes(outcome))status=tr('No se pudo registrar una localidad. Si quieres volver a intentarlo, pulsa «Aceptar y continuar».','No town could be recorded. To try again, choose “Accept and continue”.');
+    else if(choice()==='accepted')status=tr('Ya aceptaste. Puedes retirar el permiso con «Rechazar y continuar». Si aceptas de nuevo, pediremos otra lectura.','You previously accepted. Choose “Reject and continue” to withdraw. Accepting again requests a new reading.');
+    else if(choice()==='declined')status=tr('Elegiste no compartir tu ubicación.','You chose not to share your location.');
+    panel.innerHTML=`
+      <div class="zone-head"><img src="${new URL('img/optimized/logo-bebepunt-largo.webp',rootURL).href}" width="156" alt="BEBEPUNT">
+        <button type="button" class="zone-language" lang="${tr('en','es')}">${tr('English','Español')}</button>
+      </div>
+      <h2 id="zone-title" tabindex="-1" autofocus>${tr('Cookies y ubicación','Cookies and location')}</h2>
+      <p id="zone-question">${tr('Para continuar, elige si nos permites usar tu ubicación una vez para estimar tu localidad. Solo la usaremos para estadísticas por zonas.','To continue, choose whether we may use your location once to estimate your town. We use it only for regional statistics.')}</p>
+      <p id="zone-detail">${tr('Si aceptas, el navegador puede pedirte permiso. Solo guardamos recuentos por localidad, sin conservar tus coordenadas.','If you accept, your browser may ask for permission. We keep only counts by town, not your coordinates.')}</p>
+      ${status?`<p id="zone-status" role="status">${status}</p>`:''}
+      <div class="zone-actions">
+        <button type="button" id="zone-accept" ${disabled?'disabled':''}>${tr('Aceptar y continuar','Accept and continue')}</button>
+        <button type="button" id="zone-decline">${tr('Rechazar y continuar','Reject and continue')}</button>
+      </div>
+      <p class="zone-note">${tr('Ambas opciones dan acceso a la web. Recordamos tu elección 90 días. La zona aproximada de conexión se estima por separado, sin cookies de medición.','Both choices give you full access. We remember your choice for 90 days. We estimate the approximate area of your connection separately, without analytics cookies.')}
+        <a href="${policy.href}" target="_blank" rel="noopener noreferrer">${tr('Más información','Learn more')}</a>
+      </p>`;
     panel.querySelector('#zone-decline').onclick=decline;
-    panel.querySelector('#zone-accept').onclick=()=>{
-      if(blocked())return render();
-      cancelPending();remember('accepted');outcome='';const current=epoch;close();
-      // Keep the geolocation request in this explicit user gesture. The notice stays closed.
-      collectDeviceZone({geolocation:navigator.geolocation,send:request,isAllowed:()=>current===epoch&&choice()==='accepted'&&!blocked()})
-        .then(result=>{if(current===epoch)outcome=result;});
+    panel.querySelector('#zone-accept').onclick=accept;
+    const language=panel.querySelector('.zone-language');
+    if(!window.BEBEPUNT_I18N?.set)language.hidden=true;
+    else language.onclick=()=>{
+      const lang=tr('en','es');
+      const link=demo&&document.querySelector('[data-language-link="'+lang+'"]');
+      if(link){
+        const destination=new URL(link.href);
+        destination.searchParams.set('audience_test','1');
+        destination.searchParams.set('zone_preview','1');
+        location.assign(destination);
+      }else window.BEBEPUNT_I18N.set(lang);
     };
   }
   async function request(body) {
@@ -87,16 +151,30 @@ export function startLocationConsent({rootURL=new URL('../',import.meta.url),del
       const result=await response.json();if(!response.ok)throw Error(result.error||'unavailable');return result;
     }finally{clearTimeout(timeout);if(controller===pending)controller=null;}
   }
-  entry.onclick=()=>open(true);
-  panel.addEventListener('keydown',event=>{if(event.key==='Escape')decline();});
-  window.addEventListener('bebepunt:language',render);
+  entry.onclick=event=>{event.preventDefault();open(true);};
+  panel.addEventListener('cancel',event=>{
+    event.preventDefault();
+    if(manual)close();else decline();
+  });
+  window.addEventListener('bebepunt:language',()=>{
+    renderEntry();
+    if(panel.open){renderPanel();panel.querySelector('#zone-title')?.focus();}
+  });
   window.addEventListener('pagehide',cancelPending);
   function stopCollection(){cancelPending();close();entry.hidden=true;}
   window.addEventListener('bebepunt-audience-excluded',stopCollection);
+  function syncChoice(){
+    if(demo)return;
+    if(excluded())return stopCollection();
+    memoryChoice=null;
+    cancelPending();
+    if(choice()||privacySignal())close();
+    else if(!isLegal)open();
+  }
   window.addEventListener('storage',event=>{
-    if(event.key===EXCLUSION_KEY&&browserExcluded())stopCollection();
-    if(event.key===CHOICE_KEY||event.key===null){memoryChoice=null;cancelPending();if(choice()==='declined')close();else render();}
+    if(event.key===EXCLUSION_KEY||event.key===CHOICE_KEY||event.key===null)syncChoice();
   });
-  render();
-  if(!blocked()&&!choice()&&!location.pathname.includes('politica-privacidad'))timer=setTimeout(()=>{if(!blocked()&&!choice())open();},delay);
+  window.addEventListener('pageshow',event=>{if(event.persisted)syncChoice();});
+  renderEntry();
+  if(!isLegal&&(demo||(!blocked()&&!choice())))open();
 }

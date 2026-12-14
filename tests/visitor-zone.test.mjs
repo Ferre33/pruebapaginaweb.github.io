@@ -97,6 +97,18 @@ test('region codes are named without inventing unknown regions',()=>{
 });
 
 const accuratePosition={coords:{latitude:39.0582123,longitude:-1.0563456,accuracy:17}};
+test('new device estimates enforce the same 150 m limit in the browser and on the server',async()=>{
+ const good={...accuratePosition.coords,accuracy:150};
+ assert.equal(coordinateCell(good).accuracy,150);
+ assert.equal(coordinateCell({...good,accuracy:150.01}),null);
+ const payload={action:'estimate',consent:true,version:ZONE_CONSENT_VERSION,...coordinateCell(good)};
+ const accepted=await invoke(payload);
+ assert.equal(accepted.data.places[0].city,'Ayora');
+ assert.deepEqual((await invoke({...payload,accuracy:151})).data,{places:[],token:null});
+ const result=await collectDeviceZone({geolocation:{getCurrentPosition(ok){ok({coords:{...good,accuracy:200}});}},
+   isAllowed:()=>true,send:async()=>assert.fail('Location must stay on the device')});
+ assert.equal(result,'imprecise');
+});
 const preciseGeo={getCurrentPosition(success,error,options){assert.equal(options.enableHighAccuracy,true);assert.equal(options.maximumAge,0);success(accuratePosition);}};
 const estimateResponse={places:[{id:2521451}],token:'unit-token'};
 test('automatic lookup requires a precise, unambiguous nearby settlement',()=>{

@@ -37,7 +37,7 @@ export function unambiguousNearest(candidates,lat,lon,accuracy) {
   return publicPlace(ranked[0].p);
 }
 export function estimatedPlace(latMilli,lonMilli,accuracy) {
-  if(!Number.isInteger(latMilli)||!Number.isInteger(lonMilli)||Math.abs(latMilli)>90000||Math.abs(lonMilli)>180000||!Number.isFinite(accuracy)||accuracy<0||accuracy>500)return null;
+  if(!Number.isInteger(latMilli)||!Number.isInteger(lonMilli)||Math.abs(latMilli)>90000||Math.abs(lonMilli)>180000||!Number.isFinite(accuracy)||accuracy<0||accuracy>150)return null;
   const lat=latMilli/1000,lon=lonMilli/1000;
   // A settlement centre is an estimate, not a municipal boundary or an address.
   return unambiguousNearest(load().filter(p=>Math.abs(p.lat-lat)<0.07),lat,lon,accuracy);
