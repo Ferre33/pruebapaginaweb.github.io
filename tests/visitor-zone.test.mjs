@@ -7,10 +7,10 @@ import {createZoneHandler} from '../api/visitor-zone.js';
 import {regionName} from '../portal/region-names.mjs';
 
 const env={VERCEL_ENV:'production',SUPABASE_SERVICE_ROLE_KEY:'unit-test-only-key',SUPABASE_URL:'https://database.example.test'};
-const request=(body,headers={})=>({method:'POST',headers:{origin:'https://bebepunt.com','content-type':'application/json',...headers},body});
-async function invoke(body,{headers={},environment=env,send=async()=>{throw Error('unexpected database access');}}={}){
+const request=(body,headers={})=>({method:'POST',headers:{host:'bebepunt.com','sec-fetch-site':'same-origin','sec-fetch-dest':'empty','x-is-human':'test-proof','user-agent':'Mozilla/5.0',origin:'https://bebepunt.com','content-type':'application/json',...headers},body});
+async function invoke(body,{headers={},environment=env,verify=async()=>({isHuman:true,isBot:false}),send=async()=>{throw Error('unexpected database access');}}={}){
  const response={headers:{},setHeader(k,v){this.headers[k]=v;},status(n){this.code=n;return this;},json(v){this.data=v;return this;},end(){return this;}};
- await createZoneHandler({env:environment,send})(request(body,headers),response);return response;
+ await createZoneHandler({env:environment,send,verify})(request(body,headers),response);return response;
 }
 test('device coordinates are reduced before transmission and poor accuracy is not accepted',()=>{
  assert.deepEqual(coordinateCell({latitude:39.0582123,longitude:-1.0563456,accuracy:17}),{latMilli:39058,lonMilli:-1056,accuracy:20});
@@ -151,4 +151,13 @@ test('ambiguous towns, service failures and previews never claim a real contribu
  assert.equal(await collectDeviceZone({...options,send:async()=>{throw Error('offline');}}),'unavailable');
  assert.equal(await collectDeviceZone({...options,send:async body=>body.action==='estimate'?estimateResponse:{recorded:false,preview:true}}),'preview');
  assert.equal(await collectDeviceZone({...options,send:async body=>body.action==='estimate'?estimateResponse:{recorded:false}}),'unavailable');
+});
+
+test('a consented locality still cannot be recorded by a bot, a test host or an unverified request',async()=>{
+ const found=(await invoke({action:'search',query:'Ayora',country:'ES'})).data;
+ const record={action:'record',consent:true,version:ZONE_CONSENT_VERSION,placeId:2521451,token:found.token};
+ for(const options of [{headers:{'x-is-human':''}},{headers:{host:'test.vercel.app'}},{headers:{'user-agent':'Googlebot'}},{verify:async()=>({isHuman:false,isBot:true})},{verify:async()=>({isHuman:true,isBot:false,bypassed:true})}]){
+   const response=await invoke(record,options);
+   assert.equal(response.code,200);assert.equal(response.data.recorded,false);
+ }
 });

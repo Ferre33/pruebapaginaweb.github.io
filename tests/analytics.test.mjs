@@ -5,11 +5,11 @@ import fs from 'node:fs';
 import {audiencePage,audienceGeography} from '../server/audience.mjs';
 import {createAudienceHandler} from '../api/audience.js';
 import {startHumanAudience} from '../js/human-audience.mjs';
-import {EXCLUSION_KEY,excludeThisBrowser} from '../js/audience-preferences.mjs';
+import {EXCLUSION_KEY,excludeThisBrowser,startsVisit,rememberView,testMode} from '../js/audience-preferences.mjs';
 const timestamp=1796922000000;
 const env={VERCEL_ENV:'production',SUPABASE_URL:'https://example.test',SUPABASE_SERVICE_ROLE_KEY:'test-only'};
 const proof={isHuman:true,isBot:false,isVerifiedBot:false,bypassed:false};
-const body=()=>({path:'/',operationId:'d25866ef-a0da-4bae-80b1-e9b081dc2897',startedAt:timestamp,visibleMs:3200,interacted:true,dryRun:false});
+const body=()=>({path:'/',operationId:'d25866ef-a0da-4bae-80b1-e9b081dc2897',startedAt:timestamp,visibleMs:3200,interacted:true,dryRun:false,entry:true});
 const headers=()=>({host:'bebepunt.com',origin:'https://bebepunt.com','content-type':'application/json','user-agent':'Mozilla/5.0','sec-fetch-site':'same-origin','sec-fetch-dest':'empty','x-is-human':'test-proof','x-vercel-ip-country':'ES','x-vercel-ip-country-region':'VC','x-vercel-ip-city':'Ayora'});
 async function request({h={},b={},method='POST',verification=proof,environment=env,send=async()=>({ok:true,json:async()=>true}),verify}={}){
  let code,result,checks=0,writes=0;
@@ -28,7 +28,7 @@ test('only whitelisted page buckets and sanitized geography enter aggregates',()
 test('qualified human page sends only aggregate geography and an unlinked operation hash',async()=>{
  const r=await request({h:{cookie:'unrelated=secret','x-forwarded-for':'203.0.113.1',referer:'https://search.test/?q=private'},send:async(url,options)=>{
   assert.equal(url,'https://example.test/rest/v1/rpc/record_website_human_pageview');
-  const data=JSON.parse(options.body);assert.deepEqual(data.p,{page:'/index.html',country:'ES',region:'VC',city:'Ayora'});assert.match(data.receipt,/^[a-f0-9]{64}$/);assert.deepEqual(Object.keys(data),['p','receipt']);assert(options.signal);return {ok:true,json:async()=>true};
+  const data=JSON.parse(options.body);assert.deepEqual(data.p,{page:'/index.html',country:'ES',region:'VC',city:'Ayora',entry:true});assert.match(data.receipt,/^[a-f0-9]{64}$/);assert.deepEqual(Object.keys(data),['p','receipt']);assert(options.signal);return {ok:true,json:async()=>true};
  }});
  assert.equal(r.result.recorded,true);assert.equal(r.checks,1);assert.equal(r.writes,1);
 });
@@ -45,7 +45,7 @@ test('missing proof, bots, privacy signals, precrawls, test bypasses and wrong o
  assert.equal((await request({method:'GET'})).code,405);
 });
 test('rejects forged geography, unknown fields, no interaction, short/expired events and large bodies',async()=>{
- for(const b of [{country:'US'},{email:'someone@example.test'},{path:'/admin'},{interacted:false},{visibleMs:1000},{startedAt:timestamp-300001},{startedAt:timestamp+30001},{operationId:'not-a-uuid'},{dryRun:'false'}]){
+ for(const b of [{country:'US'},{email:'someone@example.test'},{path:'/admin'},{interacted:false},{visibleMs:1000},{startedAt:timestamp-300001},{startedAt:timestamp+30001},{operationId:'not-a-uuid'},{dryRun:'false'},{entry:1},{entry:'true'}]){
   const r=await request({b});assert.equal(r.code,400,JSON.stringify(b));assert.equal(r.writes,0);
  }
  assert.equal((await request({b:'a'.repeat(1201)})).code,413);
@@ -61,11 +61,10 @@ test('authenticated administrators are excluded using a verified account, client
   const calls=[];
   const r=await request({h:{authorization:'Bearer test-token'},send:async(url,options)=>{
    calls.push(url);
-   if(url.endsWith('/auth/v1/user'))return {ok:true,json:async()=>({id:'23c950bd-8f8f-4bfc-b7e8-5851adb42e86'})};
-   if(url.includes('/profiles?'))return {ok:true,json:async()=>[{role}]};
-   assert(!options.body.includes('23c950bd'));return {ok:true,json:async()=>true};
+   if(url.endsWith('/rpc/is_admin')){assert.equal(options.headers.Authorization,'Bearer test-token');return {ok:true,json:async()=>role==='admin'};}
+   assert(!JSON.stringify(options).includes('test-token'));return {ok:true,json:async()=>true};
   }});
-  assert.equal(r.result.recorded,role==='shop');assert.equal(calls.length,role==='admin'?2:3);
+  assert.equal(r.result.recorded,role==='shop');assert.equal(calls.length,role==='admin'?1:2);
  }
  const r=await request({h:{authorization:'Bearer invalid'},send:async()=>({ok:false})});assert.equal(r.result.reason,'unverified_account');assert.equal(r.writes,1);
 });
@@ -76,10 +75,10 @@ test('database duplicates remain false and outages do not become successful meas
 });
 function browser({host='bebepunt.com',path='/',webdriver=false,excluded=false,dnt=false}={}){
  let time=0,tick,callbacks=new Map(),eventListeners=new Map(),calls=[];const saved=new Map(excluded?[[EXCLUSION_KEY,'1']]:[]);
- const storage={getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v)};
+ const storage={getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)};
  const doc={visibilityState:'visible',prerendering:false,addEventListener:(k,fn)=>callbacks.set(k,fn),removeEventListener:k=>callbacks.delete(k)};
  const win={location:{href:`https://${host}${path}`},crypto:{randomUUID:()=>body().operationId},localStorage:storage,sessionStorage:storage,setTimeout:()=>2,clearTimeout(){},setInterval:fn=>{tick=fn;return 1;},clearInterval(){},addEventListener:(k,fn)=>eventListeners.set(k,fn),removeEventListener:k=>eventListeners.delete(k),fetch:async(url,options)=>{calls.push(JSON.parse(options.body));return {json:async()=>({recorded:true})};}};
- startHumanAudience({win,doc,nav:{webdriver,doNotTrack:dnt?'1':'0',userAgent:'Mozilla/5.0'},clock:()=>time,now:()=>timestamp+time,loadBot:async()=>({initBotId:()=>{}})});
+ startHumanAudience({win,doc,nav:{webdriver,doNotTrack:dnt?'1':'0',userAgent:'Mozilla/5.0'},clock:()=>time,now:()=>timestamp+time,protect:async()=>{}});
  return {calls,storage,advance:n=>{time+=n;tick?.();},event:(type,trusted=true)=>callbacks.get(type)?.({isTrusted:trusted}),hidden:v=>{doc.visibilityState=v?'hidden':'visible';callbacks.get('visibilitychange')?.();}};
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
@@ -92,7 +91,7 @@ test('browser waits for visible time AND a trusted interaction, then sends only 
 });
 test('hidden time, webdriver, DNT, admin browsers and non-production hosts cannot count',async()=>{
  for(const config of [{host:'preview.vercel.app'},{path:'/portal/admin.html'},{webdriver:true},{excluded:true},{dnt:true}]){const b=browser(config);b.event('pointerdown');b.advance(10000);await settle();assert.equal(b.calls.length,0);}
- const b=browser();b.hidden(true);b.event('wheel');b.advance(20000);b.hidden(false);b.advance(2999);await settle();assert.equal(b.calls.length,0);b.advance(1);await settle();assert.equal(b.calls.length,1);
+ const b=browser();b.hidden(true);b.event('wheel');b.advance(20000);b.hidden(false);b.event('touchstart');b.advance(2999);await settle();assert.equal(b.calls.length,0);b.advance(1);await settle();assert.equal(b.calls.length,1);
 });
 test('new browser exclusions are checked again before sending',async()=>{
  const b=browser();b.event('pointerdown');excludeThisBrowser(b.storage);b.advance(4000);await settle();assert.equal(b.calls.length,0);
@@ -107,4 +106,23 @@ test('ceremony compositions preserve both materials on both Alma sets',()=>{
  for(const ref of ['27.907','27.908'])assert.equal(ps.find(p=>p.reference===ref).composition,'100 % poliéster · 100 % algodón');
  assert.equal(ps.find(p=>p.name==='Conjunto Avellana').composition,'100 % poliéster');
  assert.equal(ps.find(p=>p.name==='Conjunto Magnolia').composition,'90 % poliéster · 10 % algodón');
+});
+
+test('verified views share an anonymous tab visit, renewing the 30-minute deadline only on success',()=>{
+ const win={sessionStorage:browser().storage,location:{href:'https://bebepunt.com/'}};
+ assert.equal(startsVisit(win,timestamp),true);
+ assert.equal(startsVisit(win,timestamp+5000),true);
+ rememberView(win,timestamp);
+ assert.equal(startsVisit(win,timestamp+29*60000),false);
+ rememberView(win,timestamp+29*60000);
+ assert.equal(startsVisit(win,timestamp+31*60000),false);
+ assert.equal(startsVisit(win,timestamp+59*60000),true);
+ assert.equal(startsVisit({get sessionStorage(){throw Error('disabled')}},timestamp),false);
+});
+test('test mode persists across pages in the same tab, not for other tabs',()=>{
+ const win={sessionStorage:browser().storage,location:{href:'https://bebepunt.com/?audience_test=1'}};
+ assert.equal(testMode(win),true);
+ win.location.href='https://bebepunt.com/colecciones/';
+ assert.equal(testMode(win),true);
+ assert.equal(testMode({...win,sessionStorage:browser().storage}),false);
 });

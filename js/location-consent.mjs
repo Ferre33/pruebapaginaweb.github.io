@@ -1,3 +1,4 @@
+import {browserExcluded,EXCLUSION_KEY,testMode,protectCounters} from './audience-preferences.mjs';
 export const CHOICE_KEY='bebepunt.zone.preference.v1';
 export const CONSENT_VERSION='2026-11-29';
 export function coordinateCell(coords) {
@@ -36,8 +37,10 @@ export function startLocationConsent({rootURL=new URL('../',import.meta.url),del
   const production=['bebepunt.com','www.bebepunt.com','pruebapaginawebgithubio.vercel.app'].includes(location.hostname);
   const preview=location.hostname.endsWith('.vercel.app');
   if(!production&&!preview)return;
+  const excluded=()=>navigator.webdriver||browserExcluded()||testMode();
+  if(excluded())return;
   if(['admin','estadisticas','recuperar','ultimas-tallas','simulacion'].includes(document.body.dataset.page))return;
-  const blocked=()=>navigator.globalPrivacyControl===true||navigator.doNotTrack==='1'||window.doNotTrack==='1';
+  const blocked=()=>excluded()||navigator.globalPrivacyControl===true||navigator.doNotTrack==='1'||window.doNotTrack==='1';
   const tr=(es,en)=>(window.BEBEPUNT_I18N?.lang||document.documentElement.lang)==='en'?en:es;
   const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('css/location-consent.css?v=20261129',rootURL).href;document.head.append(stylesheet);
   const entry=document.createElement('button');entry.id='zone-preferences';entry.type='button';entry.className='zone-preferences';
@@ -77,6 +80,8 @@ export function startLocationConsent({rootURL=new URL('../',import.meta.url),del
     const pending=new AbortController();controller=pending;
     const timeout=setTimeout(()=>pending.abort(),12000);
     try{
+      if(production)await protectCounters();
+      if(blocked()||pending.signal.aborted)throw Error('cancelled');
       // Protected previews use their existing session; public requests never send cookies.
       const response=await fetch(new URL('api/visitor-zone',rootURL),{method:'POST',credentials:preview&&!production?'same-origin':'omit',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:pending.signal});
       const result=await response.json();if(!response.ok)throw Error(result.error||'unavailable');return result;
@@ -86,7 +91,10 @@ export function startLocationConsent({rootURL=new URL('../',import.meta.url),del
   panel.addEventListener('keydown',event=>{if(event.key==='Escape')decline();});
   window.addEventListener('bebepunt:language',render);
   window.addEventListener('pagehide',cancelPending);
+  function stopCollection(){cancelPending();close();entry.hidden=true;}
+  window.addEventListener('bebepunt-audience-excluded',stopCollection);
   window.addEventListener('storage',event=>{
+    if(event.key===EXCLUSION_KEY&&browserExcluded())stopCollection();
     if(event.key===CHOICE_KEY||event.key===null){memoryChoice=null;cancelPending();if(choice()==='declined')close();else render();}
   });
   render();
