@@ -39,7 +39,7 @@ def foot(sub):
 <!-- ========== PIE DE PÁGINA ========== -->
 <footer><div class="wrap"><div class="pie">
  <div><img src="{sub}img/LOGO_BEBEPUNT.jpeg" alt="BEBEPUNT" style="width:120px;border-radius:50%"></div>
- <div><h4>{T("CONTÁCTANOS","CONTACT US")}</h4><ul><li>📍 Tu dirección, CP Ciudad (España)</li><li>📞 +34 000 000 000</li><li>✉ info@bebepunt.com</li></ul></div>
+ <div><h4>{T("CONTÁCTANOS","CONTACT US")}</h4><ul><li>📍 Tu dirección, CP Ciudad (España)</li><li>📞 +34 000 000 000</li><li>✉ pedidos@bebepunt.com</li></ul></div>
  <div><h4>{T("SÍGUENOS","FOLLOW US")}</h4><ul><li><a href="{FB}" target="_blank">Facebook</a></li><li><a href="{IG}" target="_blank">Instagram</a></li></ul></div>
  <div><h4>BEBEPUNT</h4><ul><li><a href="{sub}about/">{T("Sobre nosotros","About us")}</a></li><li><a href="{sub}puntos-de-venta/">{T("Puntos de venta","Points of sale")}</a></li><li><a href="{sub}colecciones/">{T("Colecciones","Collections")}</a></li><li><a href="{sub}contacto/">{T("Contacto","Contact")}</a></li></ul></div>
 </div><p class="copy">© 2026 BEBEPUNT · {T("Todos los derechos reservados","All rights reserved")} · {T("Política de privacidad","Privacy policy")} | Cookies</p></div></footer>
@@ -108,5 +108,5 @@ page("about/index.html","Empresa · BEBEPUNT","Sobre BEBEPUNT",ab,"../")
 
 # ---------- CONTACTO ----------
 ct=cab("CONTACTO","CONTACT")+f'''<main class="wrap"><div class="contacto-caja"><form class="reveal izq" onsubmit="event.preventDefault();alert('OK')"><input placeholder="Nombre / Name" required><input type="email" placeholder="Email" required><textarea rows="6" placeholder="Mensaje / Message"></textarea><button class="btn oscuro" style="background:none;cursor:pointer">{T("ENVIAR","SEND")}</button></form>
-<div class="reveal der"><p>📍 Tu dirección<br>📞 +34 000 000 000<br>✉ info@bebepunt.com</p><br><img src="../img/LOGO_BEBEPUNT.jpeg" style="width:200px;border-radius:50%"></div></div></main>'''
+<div class="reveal der"><p>📍 Tu dirección<br>📞 +34 000 000 000<br>✉ pedidos@bebepunt.com</p><br><img src="../img/LOGO_BEBEPUNT.jpeg" style="width:200px;border-radius:50%"></div></div></main>'''
 page("contacto/index.html","Contacto · BEBEPUNT","Contacta con BEBEPUNT",ct,"../")
