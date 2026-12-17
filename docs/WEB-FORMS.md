@@ -11,7 +11,7 @@ Las listas de contacto y tiendas no equivalen a consentimiento de marketing. Un 
 
 Aplicar 202610270001_ceremony_availability.sql y 202610270002_web_forms.sql una sola vez. La segunda crea web_submissions (lectura solo administración), configuración privada, cola de avisos y sincronización, RPC exclusiva del servidor y un cron por minuto.
 
-La configuración hereda el destinatario y remitente privados ya usados para solicitudes de acceso. Cambiar web_form_settings.recipient para futuros avisos de formularios y application_mail_settings.recipient para avisos de acceso. No guardar direcciones personales ni secretos en el código público.
+Desde la migración `20261217191426_route_customer_notices_to_orders_inbox.sql`, `web_form_settings.recipient` y `application_mail_settings.recipient` apuntan a `pedidos@bebepunt.com`. Las consultas sobre pedidos llegan por correo directo, contacto o tiendas. La confirmación de suscripción y la dirección de respuesta de cada aviso siguen usando el correo del cliente. No se cambia el remitente verificado de Brevo ni se activa el cobro en línea.
 
 En Brevo crear tres listas separadas y dos plantillas DOI activas (ES/EN) con el enlace de confirmación exigido por Brevo. Guardar sus IDs en web_form_settings. La clave existente en Vault necesita permisos para contactos además de correo transaccional; revisar con el propietario antes de ampliar permisos. Mantenerla en Vault, nunca en GitHub.
 
